@@ -1,0 +1,705 @@
+/* Rivet v3.1.0 - package manager for GearShift, Overdrive and friends (Unity style, flat, no gradients)
+   Paste into the console FIRST. Right Shift hides / shows everything (changeable in Settings).
+   Then install from Rivet > Add extension: pick a .txt file, paste a script, or use the catalog.
+   Installed scripts are kept in localStorage and load again on the next paste of rivet.js. */
+(() => {
+  const VER = '3.1.0', BUILD = '2026.12.10';
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  try { window.Rivet && window.Rivet._destroy(); } catch (e) {}
+  ['#rv-root', '#rv-css'].forEach((s) => $$(s).forEach((n) => n.remove()));
+  document.documentElement.classList.remove('rv-off');
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const LS = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+    del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+  };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const fmtB = (n) => (n < 1024 ? n + ' B' : (n / 1024).toFixed(1) + ' KB');
+  const fnv = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };
+  const mix = (a, b, t) => {
+    const p = (h) => { const n = parseInt(h.replace('#', ''), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+    const x = p(a), y = p(b);
+    return '#' + x.map((v, i) => Math.round(v * t + y[i] * (1 - t)).toString(16).padStart(2, '0')).join('');
+  };
+  const clk = () => new Date().toLocaleTimeString([], { hour12: false });
+
+  // ---------- logos (flat, no gradients) ----------
+  const TEETH = [0, 45, 90, 135].map((a) => `<rect x="27.5" y="8" width="9" height="48" rx="2.5" transform="rotate(${a} 32 32)"/>`).join('');
+  const LOGO = `<svg viewBox="0 0 64 64"><rect x="1" y="1" width="62" height="62" rx="12" fill="#232323"/><polygon points="32,9 53,21 53,43 32,55 11,43 11,21" fill="#3a85cf"/>
+    <polygon points="11,21 32,9 53,21 32,33" fill="#8cc4ff"/><polygon points="53,21 53,43 32,55 32,33" fill="#2c6fb5"/><polygon points="11,21 32,33 32,55 11,43" fill="#4c9be8"/></svg>`;
+  const LOGOS = {
+    xcode: `<svg viewBox="0 0 64 64"><rect x="1" y="1" width="62" height="62" rx="12" fill="#232323"/><path d="M18 46C18 28 29 18 46 18" fill="none" stroke="#4c9be8" stroke-width="5" stroke-linecap="round"/><circle cx="18" cy="46" r="6" fill="#4c9be8"/><circle cx="46" cy="18" r="6" fill="#8cc4ff"/></svg>`,
+    gearshift: `<svg viewBox="0 0 64 64"><rect x="1" y="1" width="62" height="62" rx="15" fill="#232323"/><g fill="#4c9be8">${TEETH}<circle cx="32" cy="32" r="17"/></g>
+      <circle cx="32" cy="32" r="13.5" fill="#2c6fb5"/><circle cx="32" cy="32" r="10" fill="#232323"/><path d="M26.2 26.8L31.4 32l-5.2 5.2M32.6 26.8L37.8 32l-5.2 5.2" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    overdrive: `<svg viewBox="0 0 64 64"><rect x="1" y="1" width="62" height="62" rx="15" fill="#232323"/>
+      <path d="M16.44 51.56A22 22 0 1 1 47.56 51.56" fill="none" stroke="#3a3a3a" stroke-width="6" stroke-linecap="round"/>
+      <path d="M16.44 51.56A22 22 0 0 1 32 14" fill="none" stroke="#ff8c1a" stroke-width="6" stroke-linecap="round"/>
+      <path d="M32 14A22 22 0 0 1 47.56 20.44" fill="none" stroke="#f0b429" stroke-width="6" stroke-linecap="round"/>
+      <line x1="32" y1="36" x2="42.5" y2="21.5" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/><circle cx="32" cy="36" r="5" fill="#ff8c1a"/><circle cx="32" cy="36" r="2" fill="#232323"/>
+      <polygon points="35,42 27,52 32,52 30,60 38,49 33,49" fill="#ffd9a8"/></svg>`,
+  };
+  const GENERIC = `<svg viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" rx="12" fill="#3a3a3a"/><rect x="4" y="4" width="56" height="28" rx="12" fill="#474747"/><path d="M22 32h20M32 22v20" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>`;
+  const logoOf = (e) => (e && e.logo) || (e && LOGOS[e.id]) || GENERIC;
+
+  const ICON = {
+    app: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 6.5h12"/>',
+    ext: '<rect x="2" y="2" width="5" height="5" rx="1.2"/><rect x="9" y="2" width="5" height="5" rx="1.2"/><rect x="2" y="9" width="5" height="5" rx="1.2"/><rect x="9" y="9" width="5" height="5" rx="1.2"/>',
+    add: '<path d="M8 3v10M3 8h10"/>', dl: '<path d="M8 2v8M4.5 7L8 10.5 11.5 7M3 13h10"/>',
+    log: '<path d="M3 4h10M3 8h10M3 12h6"/>',
+    set: '<circle cx="8" cy="8" r="2.4"/><path d="M8 1.6v2M8 12.4v2M1.6 8h2M12.4 8h2M3.5 3.5l1.4 1.4M11.1 11.1l1.4 1.4M3.5 12.5l1.4-1.4M11.1 4.9l1.4-1.4"/>',
+    about: '<circle cx="8" cy="8" r="6"/><path d="M8 7.2v4M8 5v.01"/>',
+    search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>',
+    min: '<path d="M3 8h10"/>', max: '<rect x="3.5" y="3.5" width="9" height="9" rx="1"/>', x: '<path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>',
+  };
+  const svgi = (k, s = 16) => `<svg viewBox="0 0 16 16" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
+  const GROUPS = [
+    ['Library', [['apps', 'Apps'], ['ext', 'Extensions']]],
+    ['Install', [['add', 'Add extension'], ['dl', 'Downloads']]],
+    ['Tools', [['log', 'Console'], ['set', 'Settings'], ['about', 'About']]],
+  ];
+  const CATALOG = [
+    { id: 'xcode', name: 'Xcode', ver: '2.0.0', kind: 'app', file: 'xcode.txt', desc: 'Script workspace with the RelayPoint loading screen.', needs: [] },
+    { id: 'python', name: 'Python', ver: '1.0.0', kind: 'ext', file: 'python.txt', desc: 'Run Python in Xcode (Pyodide). Needs internet.', needs: ['xcode'] },
+    { id: 'typescript', name: 'TypeScript', ver: '1.0.0', kind: 'ext', file: 'typescript.txt', desc: 'Run TypeScript in Xcode. Needs internet.', needs: ['xcode'] },
+    { id: 'lua', name: 'Lua', ver: '1.0.0', kind: 'ext', file: 'lua.txt', desc: 'Run Lua in Xcode (Fengari). Needs internet.', needs: ['xcode'] },
+    { id: 'gearshift', name: 'GearShift', ver: '3.2.0', kind: 'app', file: 'gearshift.txt', desc: 'Auto-answer editor with hierarchy, inspector, console, profiler and instant click.', needs: [] },
+    { id: 'overdrive', name: 'Overdrive', ver: '2.1.0', kind: 'ext', file: 'overdrive.txt', desc: 'Gears, instant mode, fuzzy match, watchdog, bank editor and profiler for GearShift.', needs: ['gearshift'] },
+  ];
+  const KEYS = { ShiftRight: 'Right Shift', ShiftLeft: 'Left Shift', Insert: 'Insert', Backquote: '` (backtick)', ControlRight: 'Right Ctrl', AltRight: 'Right Alt', Backslash: '\\ (backslash)' };
+  const SW = ['#4c9be8', '#ff8c1a', '#7fc04e', '#ff6aa8', '#b794ff'];
+  const SPEEDS = { real: ['Realistic', 1], fast: ['Fast', 0.25], instant: ['Instant', 0.02] };
+
+  // ---------- styles ----------
+  const css = document.createElement('style');
+  css.id = 'rv-css';
+  css.textContent = `
+  .rv-hide{animation:rvfi .35s ease}
+  html.rv-off .rv-hide{animation:rvfo .35s ease forwards!important;pointer-events:none!important}
+  @keyframes rvfi{from{opacity:0}to{opacity:1}}
+  @keyframes rvfo{0%{opacity:1;visibility:visible}99%{opacity:0;visibility:visible}100%{opacity:0;visibility:hidden}}
+  #rv-root{--a:#4c9be8;--sel:#2c5d87;--b0:#1e1e1e;--b1:#282828;--b2:#383838;--b3:#474747;--b4:#585858;--ln:#191919;--tx:#d2d2d2;--dm:#8f8f8f;--ok:#7fc04e;--wn:#f0b429;--er:#e5553f;
+    font:12.5px/1.4 'Segoe UI',Roboto,system-ui,sans-serif;color:var(--tx);-webkit-font-smoothing:antialiased}
+  #rv-root *{box-sizing:border-box}#rv-root button,#rv-root input,#rv-root textarea,#rv-root select{font-family:inherit}
+  @keyframes rvin{from{opacity:0;transform:translateX(26px)}}@keyframes rvbar{from{width:100%}to{width:0}}@keyframes rvpop{from{opacity:0;transform:scale(.97)}}
+  .rv-win{position:fixed;z-index:2147483640;left:50%;top:50%;transform:translate(-50%,-50%);width:min(960px,96vw);height:min(620px,86vh);min-width:560px;min-height:380px;display:none;flex-direction:column;
+    background:var(--b2);border:1px solid #000;box-shadow:0 14px 50px #000c;resize:both;overflow:hidden;user-select:none}
+  .rv-win.on{display:flex;animation:rvpop .14s ease-out}
+  .rv-win.max{left:0!important;top:0!important;transform:none!important;width:100vw;height:calc(100vh - 64px);resize:none}
+  .rv-win.drop::after{content:"Drop a script to install";position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:#000a;border:2px dashed var(--a);font-size:18px;color:#fff;pointer-events:none}
+  .rv-tabs{display:flex;align-items:flex-end;height:28px;background:#232323;border-bottom:1px solid #000;padding-left:4px;flex:none;cursor:grab}.rv-tabs:active{cursor:grabbing}
+  .rv-tab{display:flex;align-items:center;gap:8px;height:26px;padding:0 16px 0 9px;background:var(--b2);border:1px solid #000;border-bottom:0;border-top:2px solid var(--a)}
+  .rv-tl{width:16px;height:16px;display:block}.rv-tl svg{width:16px;height:16px;display:block}
+  .rv-sp{flex:1}.rv-wc{display:flex;height:100%}
+  .rv-wc button{width:34px;height:100%;background:none;border:0;color:var(--dm);cursor:pointer;display:flex;align-items:center;justify-content:center}
+  .rv-wc button:hover{background:var(--b3);color:#fff}.rv-wc button.x:hover{background:#c42b1c}
+  .rv-bd{flex:1;display:flex;min-height:0;gap:2px;padding:2px;background:var(--ln)}
+  .rv-nav{width:206px;flex:none;background:var(--b1);overflow:auto;padding-bottom:10px}
+  .rv-srw{position:relative;padding:8px}.rv-srw svg{position:absolute;right:16px;top:15px;color:var(--dm);pointer-events:none}
+  .rv-sr,.rv-t{width:100%;height:22px;background:#2a2a2a;border:1px solid var(--ln);border-radius:3px;color:var(--tx);padding:0 7px;outline:none;font-size:12px;user-select:text}
+  .rv-sr:focus,.rv-t:focus,.rv-ta:focus{border-color:var(--a)}
+  .rv-ng{padding:10px 10px 3px;color:var(--dm);font-size:10.5px}
+  .rv-ni{display:flex;align-items:center;gap:9px;height:25px;padding:0 10px;cursor:pointer;color:#cfcfcf}
+  .rv-ni:hover{background:#333}.rv-ni.on{background:var(--sel);color:#fff}.rv-ni svg{flex:none;color:var(--dm)}.rv-ni.on svg{color:#fff}
+  .rv-ni em{margin-left:auto;font-style:normal;font-size:10.5px;background:#555;color:#fff;border-radius:8px;padding:0 6px}.rv-ni em.hot{background:var(--a);color:#000}
+  .rv-mn{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--b1);overflow:hidden}
+  .rv-ph{display:flex;align-items:center;gap:10px;height:30px;flex:none;padding:0 10px;background:#3a3a3a;border-bottom:1px solid #000}.rv-ph b{font-size:13px;color:#fff;font-weight:600}.rv-ph small{color:var(--dm)}
+  .rv-pg{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#585858 transparent}
+  .rv-pad{padding:10px 12px 14px}
+  .rv-lib{flex:1;display:flex;min-height:0}
+  .rv-lst{width:262px;flex:none;border-right:1px solid #000;overflow:auto;background:var(--b1);scrollbar-width:thin;scrollbar-color:#585858 transparent}
+  .rv-li{display:flex;align-items:center;gap:9px;min-height:34px;padding:3px 10px;cursor:pointer;border-bottom:1px solid #222}
+  .rv-li:hover{background:#333}.rv-li.on{background:var(--sel);color:#fff}
+  .rv-li .t{flex:1;min-width:0}.rv-li b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rv-li small{color:var(--dm);font-size:10.5px}.rv-li.on small{color:#cfe3f5}
+  .rv-ic{width:24px;height:24px;flex:none}.rv-ic svg{width:100%;height:100%;display:block}.rv-ic.big{width:52px;height:52px}.rv-ic.md{width:34px;height:34px}
+  .rv-dt{width:8px;height:8px;border-radius:50%;background:#666;flex:none}.rv-dt.running{background:var(--ok)}.rv-dt.ready{background:var(--a)}.rv-dt.failed{background:var(--er)}
+  .rv-det{flex:1;min-width:0;overflow:auto;background:var(--b1);scrollbar-width:thin;scrollbar-color:#585858 transparent}
+  .rv-dh{display:flex;gap:14px;align-items:center;padding:14px;background:var(--b2);border-bottom:1px solid #000}.rv-dh h2{margin:0;font-size:18px;font-weight:600;color:#fff}.rv-dh p{margin:3px 0 0;color:#bbb}
+  .rv-ab{display:flex;gap:6px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid #000;background:#333}
+  details{border-bottom:1px solid #000}summary{display:flex;align-items:center;height:22px;padding:0 10px;background:#3e3e3e;cursor:pointer;font-weight:600;list-style:none}
+  summary::-webkit-details-marker{display:none}summary::before{content:"\\25B8";width:12px;color:var(--dm)}details[open]>summary::before{content:"\\25BE"}
+  .rv-kv{display:flex;gap:10px;min-height:22px;align-items:center;padding:0 10px}.rv-kv>label{width:112px;flex:none;color:#aaa}.rv-kv>div{flex:1;min-width:0;word-break:break-word;user-select:text}
+  .rv-cb{padding:6px 0 8px}.rv-cb .note{padding:2px 10px;color:var(--dm);font-size:11.5px;line-height:1.55}
+  .rv-chip{display:inline-flex;align-items:center;gap:5px;height:17px;padding:0 7px;border-radius:2px;font-size:10.5px;background:#555;color:#eee;margin-right:5px}
+  .rv-chip.ok{background:#3b6a22}.rv-chip.warn{background:#7a5c00}.rv-chip.er{background:#8a2b22}.rv-chip.ac{background:var(--sel)}
+  .rv-b{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:23px;padding:0 12px;background:var(--b4);border:1px solid var(--ln);border-radius:3px;color:#eee;font-size:12px;cursor:pointer;white-space:nowrap}
+  .rv-b:hover{background:#676767}.rv-b:active{background:#4a4a4a}.rv-b.ac{background:var(--sel);border-color:#000;color:#fff}.rv-b.dn{background:#8a2b22;border-color:#4d1812}.rv-b:disabled{opacity:.4;pointer-events:none}
+  .rv-c{appearance:none;-webkit-appearance:none;width:14px;height:14px;margin:0;background:#2a2a2a;border:1px solid var(--ln);border-radius:2px;cursor:pointer;position:relative;flex:none}
+  .rv-c:checked{background:var(--sel)}.rv-c:checked::after{content:"\\2713";position:absolute;inset:-2px 0 0 1px;font-size:12px;color:#fff;line-height:15px}
+  .rv-sel{height:22px;background:#2a2a2a;border:1px solid var(--ln);border-radius:3px;color:var(--tx);padding:0 4px;outline:none}
+  .rv-ta{width:100%;height:150px;background:var(--b0);border:1px solid var(--ln);border-left:3px solid var(--a);color:#e2e2e2;font:12px/1.55 Consolas,'Cascadia Mono',monospace;padding:8px;resize:vertical;outline:none;user-select:text;white-space:pre}
+  .rv-pre{margin:6px 0 0;background:var(--b0);border:1px solid #000;padding:8px 10px;font:11.5px/1.6 Consolas,monospace;color:#cfcfcf;white-space:pre-wrap;word-break:break-word;user-select:text}
+  .rv-cd{display:flex;align-items:center;gap:12px;background:var(--b2);border:1px solid #000;border-left:3px solid var(--a);padding:9px 12px;margin-bottom:6px}.rv-cd .t{flex:1;min-width:0}.rv-cd b{font-weight:600;color:#fff}.rv-cd small{display:block;color:var(--dm);margin-top:2px}
+  .rv-cd.col{display:block}.rv-cd.er{border-left-color:var(--er)}.rv-cd.ok{border-left-color:var(--ok)}
+  .rv-pb{height:6px;background:#111;border:1px solid #000;margin-top:7px}.rv-pb i{display:block;height:100%;width:0;background:var(--a)}.rv-pb.ok i{background:var(--ok)}.rv-pb.er i{background:var(--er)}
+  .rv-job .row{display:flex;justify-content:space-between;color:var(--dm);font-size:11px;margin-top:4px}
+  .rv-lines{margin-top:6px;font:11px/1.6 Consolas,monospace;color:#aaa;max-height:110px;overflow:auto;user-select:text}.rv-lines div::before{content:"> ";color:#666}
+  .rv-sg{width:22px;height:22px;border:2px solid transparent;cursor:pointer;margin-right:5px;box-shadow:inset 0 0 0 1px #000}.rv-sg.on{border-color:#fff}
+  .rv-h2{margin:14px 0 6px;font-size:12px;font-weight:600;color:#ececec}
+  .rv-row{display:flex;align-items:center;gap:10px;min-height:30px;border-bottom:1px solid #222}.rv-row>div:first-child{flex:1;min-width:0}.rv-row small{display:block;color:var(--dm)}
+  .rv-cl{font:11.5px Consolas,monospace}.rv-cl div{display:flex;gap:8px;padding:1px 10px;border-bottom:1px solid #232323;min-height:20px;align-items:center}.rv-cl div:nth-child(even){background:#222}
+  .rv-cl i{width:8px;height:8px;border-radius:1px;background:#aaa;flex:none}.rv-cl .ok i{background:var(--ok)}.rv-cl .warn i{background:var(--wn)}.rv-cl .err i{background:var(--er)}.rv-cl time{color:#666}.rv-cl span{flex:1;min-width:0;word-break:break-word;user-select:text}
+  .rv-kb{display:inline-block;min-width:22px;padding:1px 8px;border:1px solid #000;border-bottom-width:2px;border-radius:3px;background:var(--b3);color:#fff}
+  .rv-api td{padding:3px 8px 3px 0;vertical-align:top}.rv-api td:first-child{color:var(--a);font:11.5px Consolas,monospace;white-space:nowrap}.rv-api{border-collapse:collapse;width:100%}
+  .rv-empty{padding:34px 16px;text-align:center;color:var(--dm);line-height:1.7}
+  .rv-sb{display:flex;gap:10px;height:20px;align-items:center;padding:0 8px;background:#2a2a2a;border-top:1px solid #000;color:var(--dm);flex:none}.rv-sb span:first-child{color:var(--tx)}
+  .rv-tk{position:fixed;z-index:2147483641;left:50%;bottom:8px;transform:translateX(-50%);display:flex;align-items:center;gap:3px;padding:4px 6px;background:#232323;border:1px solid #000;box-shadow:0 8px 28px #000a;max-width:96vw}
+  .rv-tk.hide{display:none}
+  .rv-ti{position:relative;width:42px;height:40px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}.rv-ti:hover{background:var(--b3)}.rv-ti:active{background:#222}
+  .rv-ti svg{width:26px;height:26px;pointer-events:none}
+  .rv-ti.run::after{content:"";position:absolute;bottom:2px;left:50%;width:5px;height:3px;margin-left:-2.5px;background:#777}.rv-ti.act::after{width:18px;margin-left:-9px;background:var(--a)}
+  .rv-dv{width:1px;height:26px;background:#3a3a3a;margin:0 5px;flex:none}
+  .rv-clock{padding:0 6px 0 4px;text-align:right;font-size:11px;line-height:1.3;color:#ddd;flex:none}.rv-clock span{display:block;color:var(--dm)}
+  .rv-ts{position:fixed;z-index:2147483646;right:12px;bottom:64px;display:flex;flex-direction:column;gap:6px;width:min(340px,92vw)}
+  .rv-nt{position:relative;overflow:hidden;display:flex;gap:10px;background:#2c2c2c;border:1px solid #000;border-left:3px solid var(--a);padding:10px 10px 13px;box-shadow:0 8px 26px #000b;animation:rvin .2s ease-out}
+  .rv-nt.er{border-left-color:var(--er)}.rv-nt.ok{border-left-color:var(--ok)}.rv-nt.warn{border-left-color:var(--wn)}
+  .rv-nt .t{flex:1;min-width:0}.rv-nt b{display:block;font-weight:600;color:#fff}.rv-nt small{display:block;color:#bbb;font-size:11.5px;line-height:1.45;margin-top:1px}
+  .rv-nb{position:absolute;left:0;bottom:0;height:2px;background:var(--a);animation:rvbar var(--ms,5s) linear forwards}.rv-na{display:flex;gap:6px;margin-top:7px}.rv-na:empty{display:none}
+  .rv-dlg{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:#0009}
+  .rv-dg{width:min(440px,92vw);background:var(--b2);border:1px solid #000;box-shadow:0 14px 50px #000d;animation:rvpop .14s ease-out}
+  .rv-dg .hd{background:#232323;padding:6px 12px;border-bottom:1px solid #000;color:#ddd}.rv-dg .bd{padding:16px 18px;line-height:1.6;display:flex;gap:14px}.rv-dg .bd b{color:#fff}
+  .rv-dg .ft{display:flex;gap:6px;justify-content:flex-end;padding:10px 12px;background:#2e2e2e;border-top:1px solid #000}
+  @media (max-width:700px){.rv-win{min-width:0;left:0;top:2vh;width:100vw;height:calc(96vh - 60px);transform:none}.rv-bd{flex-direction:column}.rv-nav{width:auto;display:flex;overflow-x:auto;flex:none;padding:0}.rv-ng,.rv-srw{display:none}.rv-ni{flex:none;height:30px}
+    .rv-lib{flex-direction:column}.rv-lst{width:auto;max-height:34%;border-right:0;border-bottom:1px solid #000}.rv-clock{display:none}}
+  `;
+  document.head.appendChild(css);
+
+  // ---------- state ----------
+  const S = {
+    page: 'apps', sel: { apps: null, ext: null }, q: '', draft: '', fileMode: '', rebind: false,
+    reg: {}, act: {}, err: {}, jobs: [], logs: [], quiet: 0,
+    cfg: Object.assign({ accent: '#4c9be8', key: 'ShiftRight', autoload: true, taskbar: true, speed: 'real' }, LS.get('rivet_cfg', {})),
+  };
+  const APIS = {}, WAIT = {}, TRACK = {};
+  let JID = 0, clockT = 0, alone = false, booting = true;
+  const saveCfg = () => LS.set('rivet_cfg', S.cfg);
+  const stored = () => LS.get('rivet_ext', []);
+  const putStored = (l) => LS.set('rivet_ext', l);
+  const grants = () => LS.get('rivet_grants', {});
+  const keyName = () => KEYS[S.cfg.key] || String(S.cfg.key).replace(/^(Key|Digit)/, '');
+
+  function log(m, kind) {
+    S.logs.push({ m: String(m), kind: kind || 'info', t: clk() });
+    if (S.logs.length > 400) S.logs.shift();
+    if (kind === 'err') console.warn('[Rivet]', m);
+    if (isOpen() && S.page === 'log') paintLog();
+    paintNav();
+  }
+
+  // ---------- manifest + inspect ----------
+  function manifest(c) {
+    const m = String(c).match(/@rivet\s*(\{[\s\S]*?\})\s*\*\//);
+    if (!m) return null;
+    try {
+      const j = JSON.parse(m[1]);
+      return j.id && j.name ? Object.assign({ ver: '1.0.0', desc: '', needs: [], kind: 'ext' }, j, { needs: Array.isArray(j.needs) ? j.needs : [], kind: j.kind === 'app' ? 'app' : 'ext' }) : null;
+    } catch (e) { return null; }
+  }
+  const depState = (id) => {
+    if (S.reg[id]) return 'ok';
+    const s = stored().find((x) => x.id === id);
+    return s ? (s.on === false ? 'off' : 'ok') : 'missing';
+  };
+  function inspect(code) {
+    const m = manifest(code), size = new Blob([code]).size;
+    const info = { m, size, sum: fnv(code), issues: [], missing: [] };
+    if (!String(code).trim()) return info;
+    if (!m) { info.issues.push('No manifest found. The script must start with a comment like /* @rivet {"id":"my-ext","name":"My Ext"} */'); return info; }
+    m.needs.forEach((n) => { if (depState(n) !== 'ok') info.missing.push(n); });
+    if (info.missing.length) info.issues.push('Install first: ' + info.missing.join(', '));
+    return info;
+  }
+
+  // ---------- shell ----------
+  const root = document.createElement('div');
+  root.id = 'rv-root';
+  root.className = 'rv-hide';
+  root.innerHTML = `<div class="rv-win" id="rv-win">
+      <div class="rv-tabs" id="rv-tb"><div class="rv-tab"><span class="rv-tl">${LOGO}</span><span>Rivet</span><small style="color:var(--dm)">v${VER}</small></div><span class="rv-sp"></span>
+        <div class="rv-wc"><button data-w="min" title="Hide">${svgi('min', 13)}</button><button data-w="max" title="Maximize">${svgi('max', 13)}</button><button class="x" data-w="x" title="Close">${svgi('x', 13)}</button></div></div>
+      <div class="rv-bd"><div class="rv-nav" id="rv-nav"></div><div class="rv-mn"><div id="rv-main" style="display:flex;flex-direction:column;flex:1;min-height:0"></div>
+        <div class="rv-sb"><span id="rv-sbm">Ready</span><span class="rv-sp"></span><span id="rv-sbr"></span></div></div></div></div>
+    <div class="rv-tk" id="rv-tk"></div><div class="rv-ts" id="rv-ts"></div><input type="file" id="rv-file" accept=".txt,.js,text/plain,text/javascript" hidden>`;
+  document.body.appendChild(root);
+  const win = $('#rv-win', root), main = $('#rv-main', root), nav = $('#rv-nav', root), tk = $('#rv-tk', root), ts = $('#rv-ts', root), fileIn = $('#rv-file', root);
+  const isOpen = () => win.classList.contains('on');
+  const applyTheme = () => {
+    root.style.setProperty('--a', S.cfg.accent);
+    root.style.setProperty('--sel', mix(S.cfg.accent, '#1e1e1e', 0.45));
+  };
+  applyTheme();
+
+  // ---------- dialogs + toasts ----------
+  function dialog(title, html, btns, icon) {
+    const d = document.createElement('div');
+    d.className = 'rv-dlg';
+    d.innerHTML = `<div class="rv-dg"><div class="hd">${esc(title)}</div><div class="bd">${icon ? '<div class="rv-ic big">' + icon + '</div>' : ''}<div style="flex:1">${html}</div></div><div class="ft"></div></div>`;
+    btns.forEach(([l, fn, kind]) => {
+      const b = document.createElement('button');
+      b.className = 'rv-b' + (kind ? ' ' + kind : '');
+      b.textContent = l;
+      b.onclick = () => { d.remove(); fn && fn(); };
+      $('.ft', d).appendChild(b);
+    });
+    root.appendChild(d);
+    return d;
+  }
+  function notify(o) {
+    o = o || {};
+    const ms = o.ms || 4500, d = document.createElement('div');
+    d.className = 'rv-nt' + (o.kind ? ' ' + o.kind : '');
+    d.style.setProperty('--ms', ms + 'ms');
+    d.innerHTML = `<div class="rv-ic md">${o.logo || LOGO}</div><div class="t"><b>${esc(o.title || 'Rivet')}</b><small>${esc(o.text || '')}</small><div class="rv-na"></div></div><span class="rv-nb"></span>`;
+    (o.actions || []).forEach(([l, fn]) => {
+      const b = document.createElement('button');
+      b.className = 'rv-b'; b.textContent = l;
+      b.onclick = () => { d.remove(); fn && fn(); };
+      $('.rv-na', d).appendChild(b);
+    });
+    ts.appendChild(d);
+    while (ts.children.length > 5) ts.firstChild.remove();
+    setTimeout(() => d.remove(), ms);
+    return d;
+  }
+
+  // ---------- extension runtime ----------
+  function execute(code) {
+    try { (new Function(code))(); return null; } catch (e) {
+      if (e && e.name === 'EvalError') {
+        try { const s = document.createElement('script'); s.textContent = code; document.head.appendChild(s); s.remove(); return null; } catch (e2) { return e2; }
+      }
+      return e;
+    }
+  }
+  function loadExt(e) {
+    const err = execute(e.code);
+    if (err) { S.err[e.id] = String(err.message || err); log('Failed to load ' + e.name + ': ' + S.err[e.id], 'err'); return false; }
+    if (!S.reg[e.id]) { S.err[e.id] = 'The script ran but never called Rivet.register()'; log(e.name + ' ran but did not register', 'warn'); return false; }
+    delete S.err[e.id];
+    log('Loaded ' + e.name + ' v' + e.ver, 'ok');
+    return true;
+  }
+  function dropApi(id) {
+    if (!(id in APIS)) return;
+    delete APIS[id];
+    (TRACK[id] || []).forEach((t) => { try { t.down && t.down(); } catch (e) {} });
+  }
+  function unloadExt(id) {
+    const x = S.reg[id];
+    try { x && x.unload && x.unload(); } catch (e) { log('unload() failed for ' + id + ': ' + e.message, 'warn'); }
+    delete S.reg[id]; delete S.act[id];
+    dropApi(id);
+    refresh();
+  }
+  const order = (list) => {
+    const out = [], seen = {}, by = {};
+    list.forEach((e) => (by[e.id] = e));
+    const visit = (e) => { if (seen[e.id]) return; seen[e.id] = 1; (e.needs || []).forEach((n) => by[n] && visit(by[n])); out.push(e); };
+    list.forEach(visit);
+    return out;
+  };
+  const dependents = (id) => items().filter((i) => i.reg && (i.needs || []).includes(id));
+
+  // ---------- public API ----------
+  const R = {
+    version: VER, build: BUILD, logos: LOGOS,
+    register(ext) {
+      if (!ext || !ext.id || !ext.name) { log('register() needs {id, name}', 'err'); return null; }
+      S.reg[ext.id] = Object.assign({ kind: 'ext' }, ext);
+      log('Registered ' + ext.name + (ext.kind === 'app' ? ' (app)' : ''), 'ok');
+      refresh();
+      return ext;
+    },
+    provide(id, api) {
+      APIS[id] = api;
+      (WAIT[id] || []).splice(0).forEach((f) => f(api));
+      (TRACK[id] || []).forEach((t) => { try { t.up && t.up(api); } catch (e) { console.warn('[Rivet]', e); } });
+    },
+    get: (id) => APIS[id],
+    need(id) { return APIS[id] ? Promise.resolve(APIS[id]) : new Promise((r) => (WAIT[id] = WAIT[id] || []).push(r)); },
+    track(id, up, down) {
+      const t = { up, down };
+      (TRACK[id] = TRACK[id] || []).push(t);
+      if (APIS[id] && up) { try { up(APIS[id]); } catch (e) {} }
+      return () => { TRACK[id] = (TRACK[id] || []).filter((x) => x !== t); };
+    },
+    ask(ext, perm, cb) {
+      const g = grants();
+      if (ext && g[ext.id] === perm) { cb && cb(); return; }
+      dialog('Permission request',
+        `<b>${esc(ext.name)}</b> wants to ${esc(perm)}.<br><span style="color:var(--dm)">You can revoke saved permissions in Settings.</span>`,
+        [['Deny', () => log('Denied: ' + ext.name + ' -> ' + perm, 'warn')], ['Allow once', () => { log('Allowed once: ' + ext.name); cb && cb(); }],
+          ['Always allow', () => { const n = grants(); n[ext.id] = perm; LS.set('rivet_grants', n); log('Always allowed: ' + ext.name, 'ok'); cb && cb(); }, 'ac']],
+        logoOf(ext));
+    },
+    setActive(id, on) { S.act[id] = !!on; refresh(); },
+    notify, log, keyName, install: (code) => install(code),
+    list: () => Object.keys(S.reg),
+    open(page) { if (page) S.page = page; openWin(); },
+    toggle: () => document.documentElement.classList.toggle('rv-off'),
+    _destroy() {
+      clearInterval(clockT);
+      removeEventListener('keydown', onKeyDown, true); removeEventListener('keyup', onKeyUp, true);
+      ['#rv-root', '#rv-css'].forEach((s) => $$(s).forEach((n) => n.remove()));
+      document.documentElement.classList.remove('rv-off');
+      if (window.Rivet === R) delete window.Rivet;
+    },
+  };
+  window.Rivet = R;
+
+  // ---------- items ----------
+  function items() {
+    const map = {};
+    stored().forEach((s) => { map[s.id] = { id: s.id, name: s.name, ver: s.ver, kind: s.kind === 'app' ? 'app' : 'ext', desc: s.desc, needs: s.needs || [], st: s, on: s.on !== false }; });
+    Object.values(S.reg).forEach((r) => {
+      const m = map[r.id] || (map[r.id] = { id: r.id, needs: [], on: true });
+      m.name = r.name || m.name; m.ver = r.ver || m.ver; m.desc = r.desc || m.desc; m.reg = r;
+      m.kind = (r.kind || m.kind) === 'app' ? 'app' : 'ext';
+    });
+    return Object.values(map);
+  }
+  const statusOf = (it) => (it.reg ? (S.act[it.id] ? 'running' : 'ready') : it.st && !it.on ? 'disabled' : 'failed');
+  const STATUS_TXT = { running: 'Open', ready: 'Loaded', disabled: 'Disabled', failed: 'Failed' };
+
+  // ---------- pages ----------
+  const row = (l, v) => `<div class="rv-kv"><label>${l}</label><div>${v}</div></div>`;
+  function ph(title, sub, right) { return `<div class="rv-ph"><b>${title}</b><small>${sub || ''}</small><span class="rv-sp"></span>${right || ''}</div>`; }
+
+  function libHtml(kind) {
+    const apps = kind === 'apps';
+    const all = items().filter((i) => (i.kind === 'app') === apps);
+    const q = S.q.toLowerCase();
+    const list = all.filter((i) => !q || (i.name || '').toLowerCase().includes(q) || (i.id || '').includes(q));
+    if (!S.sel[kind] || !all.find((i) => i.id === S.sel[kind])) S.sel[kind] = (list[0] || all[0] || {}).id || null;
+    const sel = all.find((i) => i.id === S.sel[kind]);
+    const lst = list.length ? list.map((i) => { const st = statusOf(i); return `<div class="rv-li${i.id === S.sel[kind] ? ' on' : ''}" data-a="sel" data-id="${esc(i.id)}"><div class="rv-ic">${logoOf(i.reg || i)}</div><div class="t"><b>${esc(i.name)}</b><small>v${esc(i.ver || '?')} \u00b7 ${STATUS_TXT[st]}${i.st ? '' : ' \u00b7 session'}</small></div><span class="rv-dt ${st}"></span></div>`; }).join('')
+      : `<div class="rv-empty">${q ? 'Nothing matches "' + esc(S.q) + '".' : 'No ' + (apps ? 'apps' : 'extensions') + ' installed yet.'}<br><button class="rv-b ac" data-a="goto" data-p="add" style="margin-top:8px">Add extension</button></div>`;
+    return ph(apps ? 'Apps' : 'Extensions', all.length + ' in library', `<button class="rv-b" data-a="goto" data-p="add">+ Add</button>`) +
+      `<div class="rv-lib"><div class="rv-lst">${lst}</div><div class="rv-det">${sel ? detHtml(sel) : '<div class="rv-empty">Select an item to see its details.</div>'}</div></div>`;
+  }
+  function detHtml(it) {
+    const st = statusOf(it), reg = it.reg, s = it.st, id = esc(it.id);
+    const needs = (it.needs || []).map((n) => { const d = depState(n); return `<span class="rv-chip ${d === 'ok' ? 'ok' : d === 'off' ? 'warn' : 'er'}">${esc(n)} ${d === 'ok' ? 'ready' : d === 'off' ? 'disabled' : 'missing'}</span>`; }).join('') || '<span style="color:var(--dm)">none</span>';
+    const deps = dependents(it.id).map((d) => esc(d.name)).join(', ') || '<span style="color:var(--dm)">none</span>';
+    let btns = '';
+    if (reg && reg.launch) btns += `<button class="rv-b ac" data-a="launch" data-id="${id}">${S.act[it.id] ? 'Close' : 'Open'}</button>`;
+    if (s) btns += `<button class="rv-b" data-a="toggle" data-id="${id}">${it.on ? 'Disable' : 'Enable'}</button>`;
+    if (s && it.on) btns += `<button class="rv-b" data-a="reload" data-id="${id}">Reload</button>`;
+    btns += s ? `<button class="rv-b dn" data-a="remove" data-id="${id}">Uninstall</button>` : `<button class="rv-b dn" data-a="unload" data-id="${id}">Unload</button>`;
+    return `<div class="rv-dh"><div class="rv-ic big">${logoOf(reg || it)}</div><div><h2>${esc(it.name)}</h2><p>${esc(it.desc || 'No description.')}</p>
+        <div style="margin-top:6px"><span class="rv-chip ac">${it.kind === 'app' ? 'App' : 'Extension'}</span><span class="rv-chip ${st === 'failed' ? 'er' : st === 'disabled' ? 'warn' : 'ok'}">${STATUS_TXT[st]}</span>${s ? '' : '<span class="rv-chip warn">Session only</span>'}</div></div></div>
+      <div class="rv-ab">${btns}</div>
+      ${S.err[it.id] ? `<div class="rv-cd er" style="margin:10px"><div class="t"><b>Load error</b><small>${esc(S.err[it.id])}</small></div></div>` : ''}
+      <details open><summary>Details</summary><div class="rv-cb">${row('ID', esc(it.id))}${row('Version', 'v' + esc(it.ver || '?'))}${row('Kind', it.kind === 'app' ? 'App' : 'Extension')}
+        ${row('Source', s ? 'Installed (kept between pastes)' : 'Pasted into the console this session')}${s ? row('Size', fmtB(s.size || 0)) + row('Checksum', esc(s.sum || '')) + row('Installed', new Date(s.ts).toLocaleString()) : ''}</div></details>
+      <details open><summary>Dependencies</summary><div class="rv-cb">${row('Needs', needs)}${row('Needed by', deps)}</div></details>
+      <details open><summary>Permission</summary><div class="rv-cb"><div class="note">${reg && reg.perm ? 'Asks to ' + esc(reg.perm) + '.' : 'No permission declared.'}${grants()[it.id] ? ' Saved as always allowed.' : ''}</div></div></details>`;
+  }
+  function addHtml() {
+    const cat = CATALOG.map((c) => {
+      const inst = stored().find((s) => s.id === c.id), dep = c.needs.filter((n) => depState(n) !== 'ok');
+      return `<div class="rv-cd"><div class="rv-ic md">${LOGOS[c.id] || GENERIC}</div><div class="t"><b>${c.name} <span class="rv-chip ac">${c.kind === 'app' ? 'App' : 'Extension'}</span>${inst ? '<span class="rv-chip ok">Installed v' + esc(inst.ver) + '</span>' : ''}</b>
+        <small>${c.desc}</small><small>${c.file} \u00b7 v${c.ver}${dep.length ? ' \u00b7 needs ' + dep.join(', ') + ' first' : ''}</small></div>
+        <button class="rv-b${inst ? '' : ' ac'}" data-a="cat" data-id="${c.id}" ${dep.length ? 'disabled' : ''}>${inst ? 'Reinstall' : 'Install'}</button></div>`;
+    }).join('');
+    return ph('Add extension', 'install a script', '') +
+      `<div class="rv-pg"><div class="rv-pad"><div class="rv-h2" style="margin-top:0">Catalog</div>${cat}
+      <div class="rv-note" style="color:var(--dm);margin:2px 0 8px">Install opens a file picker. Choose the matching .txt file you saved.</div>
+      <div class="rv-h2">Install from script</div>
+      <textarea class="rv-ta" id="rv-draft" spellcheck="false" placeholder="Paste a script here, or drop a .txt file onto this window">${esc(S.draft)}</textarea>
+      <div id="rv-man" style="margin-top:8px"></div>
+      <div style="display:flex;gap:6px;margin-top:8px"><button class="rv-b ac" id="rv-ins" data-a="install">Install</button><button class="rv-b" data-a="pick">Choose file...</button><button class="rv-b" data-a="clear">Clear</button></div></div></div>`;
+  }
+  function manHtml() {
+    if (!S.draft.trim()) return '<div class="rv-cd"><div class="t"><small>Waiting for a script. The manifest shows here before you install.</small></div></div>';
+    const i = inspect(S.draft), m = i.m, upd = m && stored().find((s) => s.id === m.id);
+    if (!m) return `<div class="rv-cd er"><div class="t"><b>Not installable</b><small>${esc(i.issues[0])}</small></div></div>`;
+    return `<div class="rv-cd ${i.issues.length ? 'er' : 'ok'} col"><div style="display:flex;gap:10px;align-items:center"><div class="rv-ic md">${LOGOS[m.id] || GENERIC}</div><div><b>${esc(m.name)}</b> v${esc(m.ver)} <span class="rv-chip ac">${m.kind === 'app' ? 'App' : 'Extension'}</span>${upd ? '<span class="rv-chip warn">Update from v' + esc(upd.ver) + '</span>' : ''}</div></div>
+      <div style="margin-top:6px">${row('ID', esc(m.id))}${row('Size', fmtB(i.size))}${row('Checksum', i.sum)}${row('Needs', m.needs.length ? m.needs.map((n) => `<span class="rv-chip ${depState(n) === 'ok' ? 'ok' : 'er'}">${esc(n)}</span>`).join('') : 'none')}</div>
+      ${i.issues.length ? `<small style="color:#ff9a8f">${esc(i.issues[0])}</small>` : ''}</div>`;
+  }
+  function dlHtml() {
+    const j = S.jobs;
+    const body = j.length ? j.map((x) => jobHtml(x)).join('') : '<div class="rv-empty">No downloads yet.<br>Installs show every step here.</div>';
+    return ph('Downloads', j.filter((x) => x.state === 'run').length + ' active', `<button class="rv-b" data-a="clrjobs">Clear finished</button>`) + `<div class="rv-pg"><div class="rv-pad">${body}</div></div>`;
+  }
+  function jobHtml(x) {
+    const cls = x.state === 'done' ? 'ok' : x.state === 'run' ? '' : 'er';
+    return `<div class="rv-cd col rv-job ${cls}" data-j="${x.id}"><div style="display:flex;gap:12px;align-items:center"><div class="rv-ic md">${LOGOS[x.mid] || GENERIC}</div>
+      <div class="t" style="flex:1"><b>${esc(x.name)}</b> <span style="color:var(--dm)">v${esc(x.ver)}</span><small class="j-st">${esc(x.stage)}</small></div>
+      ${x.state === 'run' ? `<button class="rv-b" data-a="cancel" data-id="${x.id}">Cancel</button>` : `<span class="rv-chip ${x.state === 'done' ? 'ok' : 'er'}">${x.state === 'done' ? 'Done' : x.state === 'cancel' ? 'Cancelled' : 'Failed'}</span>`}</div>
+      <div class="rv-pb ${cls}"><i class="j-bar" style="width:${x.pct}%"></i></div><div class="row"><span class="j-pc">${Math.round(x.pct)}%</span><span class="j-sz">${fmtB(x.got || 0)} / ${fmtB(x.size)}</span></div>
+      <details><summary style="background:none;height:20px;padding:0">Log</summary><div class="rv-lines j-ln">${x.lines.map((l) => '<div>' + esc(l) + '</div>').join('')}</div></details></div>`;
+  }
+  function paintJob(x) {
+    const el = $('[data-j="' + x.id + '"]', main);
+    if (!el) { if (S.page === 'dl' && isOpen()) render(); return; }
+    $('.j-bar', el).style.width = x.pct + '%'; $('.j-pc', el).textContent = Math.round(x.pct) + '%';
+    $('.j-st', el).textContent = x.stage; $('.j-sz', el).textContent = fmtB(x.got || 0) + ' / ' + fmtB(x.size);
+    const ln = $('.j-ln', el); if (ln.children.length !== x.lines.length) { ln.innerHTML = x.lines.map((l) => '<div>' + esc(l) + '</div>').join(''); ln.scrollTop = ln.scrollHeight; }
+  }
+  function logHtml() {
+    return ph('Console', 'Rivet events and extension errors', `<button class="rv-b" data-a="clrlog">Clear</button>`) + `<div class="rv-pg rv-cl" id="rv-cl"></div>`;
+  }
+  function paintLog() {
+    const b = $('#rv-cl'); if (!b) return;
+    const near = b.scrollHeight - b.scrollTop - b.clientHeight < 30;
+    b.innerHTML = S.logs.map((l) => `<div class="${l.kind}"><i></i><time>${l.t}</time><span>${esc(l.m)}</span></div>`).join('') || '<div class="rv-empty" style="display:block">No events yet.</div>';
+    if (near) b.scrollTop = b.scrollHeight;
+  }
+  function setHtml() {
+    const g = grants(), gk = Object.keys(g);
+    return ph('Settings', '', '') + `<div class="rv-pg"><div class="rv-pad">
+      <div class="rv-h2" style="margin-top:0">Appearance</div>
+      <div class="rv-row"><div>Accent color<small>Selection and highlights</small></div><div>${SW.map((c) => `<span class="rv-sg${c === S.cfg.accent ? ' on' : ''}" data-a="accent" data-c="${c}" style="background:${c}"></span>`).join('')}</div></div>
+      <div class="rv-row"><div>Taskbar<small>Dock with your apps at the bottom</small></div><input class="rv-c" type="checkbox" data-s="taskbar" ${S.cfg.taskbar ? 'checked' : ''}></div>
+      <div class="rv-h2">Behaviour</div>
+      <div class="rv-row"><div>Load installed extensions on start<small>Runs saved scripts as soon as Rivet is pasted</small></div><input class="rv-c" type="checkbox" data-s="autoload" ${S.cfg.autoload ? 'checked' : ''}></div>
+      <div class="rv-row"><div>Hide / show key<small>Hides every Rivet window and extension panel</small></div><button class="rv-b" data-a="rebind">${S.rebind ? 'Press a key... (Esc cancels)' : esc(keyName())}</button></div>
+      <div class="rv-row"><div>Install speed<small>Realistic takes about 5 seconds and shows every step</small></div><select class="rv-sel" data-s="speed">${Object.keys(SPEEDS).map((k) => `<option value="${k}" ${S.cfg.speed === k ? 'selected' : ''}>${SPEEDS[k][0]}</option>`).join('')}</select></div>
+      <div class="rv-h2">Saved permissions</div>
+      ${gk.length ? gk.map((k) => `<div class="rv-row"><div>${esc((S.reg[k] || {}).name || k)}<small>${esc(g[k])}</small></div><button class="rv-b" data-a="revoke" data-id="${esc(k)}">Revoke</button></div>`).join('') : '<div class="rv-row"><div><small>Nothing saved. Extensions ask each time.</small></div></div>'}
+      <div class="rv-h2">Data</div>
+      <div class="rv-row"><div>Reset Rivet<small>Removes installed scripts, settings and permissions</small></div><button class="rv-b dn" data-a="reset">Reset...</button></div></div></div>`;
+  }
+  function aboutHtml() {
+    const api = [['register(ext)', 'Add an extension or app. ext: {id, name, ver, desc, kind, perm, logo, launch(), unload()}'], ['provide(id, api)', 'Publish an API other scripts can use'],
+      ['track(id, up, down)', 'Call up(api) when an API appears and down() when it goes away'], ['need(id)', 'Promise that resolves with an API once it exists'], ['get(id)', 'The API now, or undefined'],
+      ['ask(ext, perm, cb)', 'Show the permission dialog, then run cb'], ['setActive(id, on)', 'Mark an app as open in the taskbar'], ['notify({title,text,kind,logo,ms,actions})', 'Show a toast'],
+      ['install(code)', 'Run the install flow for a script'], ['log(msg, kind)', 'Write to the Rivet console'], ['open(page)', 'Open Rivet on a page']];
+    return ph('About', 'Rivet ' + VER, '') + `<div class="rv-pg"><div class="rv-pad">
+      <div class="rv-cd"><div class="rv-ic big">${LOGO}</div><div class="t"><b style="font-size:16px">Rivet ${VER}</b><small>Build ${BUILD} \u00b7 package manager for apps and extensions</small><small>Hide or show everything with <span class="rv-kb">${esc(keyName())}</span></small></div></div>
+      <div class="rv-h2">Manifest</div><div class="note" style="color:var(--dm)">Every script starts with this comment. Use "kind":"app" for something that opens its own window.</div>
+      <pre class="rv-pre">/* @rivet {"id":"my-tool","name":"My Tool","ver":"1.0.0","kind":"app","desc":"What it does","needs":["gearshift"]} */</pre>
+      <div class="rv-h2">API (window.Rivet)</div><table class="rv-api">${api.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table></div></div>`;
+  }
+  function render() {
+    const p = S.page;
+    main.innerHTML = p === 'apps' || p === 'ext' ? libHtml(p) : p === 'add' ? addHtml() : p === 'dl' ? dlHtml() : p === 'log' ? logHtml() : p === 'set' ? setHtml() : aboutHtml();
+    if (p === 'add') { $('#rv-man').innerHTML = manHtml(); paintIns(); }
+    if (p === 'log') paintLog();
+    paintNav();
+  }
+  function paintIns() { const b = $('#rv-ins'); if (!b) return; const i = inspect(S.draft); b.disabled = !i.m || !!i.issues.length; }
+  function paintNav() {
+    const all = items(), run = S.jobs.filter((j) => j.state === 'run').length, er = S.logs.filter((l) => l.kind === 'err').length;
+    const badge = { apps: all.filter((i) => i.kind === 'app').length, ext: all.filter((i) => i.kind !== 'app').length, dl: run, log: er };
+    nav.innerHTML = `<div class="rv-srw"><input class="rv-sr" id="rv-sr" placeholder="Search library" value="${esc(S.q)}"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">${ICON.search}</svg></div>` +
+      GROUPS.map(([g, ps]) => `<div class="rv-ng">${g}</div>` + ps.map(([id, l]) => `<div class="rv-ni${S.page === id ? ' on' : ''}" data-p="${id}">${svgi(id === 'apps' ? 'app' : id)}<span>${l}</span>${badge[id] ? `<em class="${id === 'dl' || id === 'log' ? 'hot' : ''}">${badge[id]}</em>` : ''}</div>`).join('')).join('');
+    const sr = $('#rv-sr', nav); if (sr && S.page !== 'apps' && S.page !== 'ext') sr.placeholder = 'Search library';
+    $('#rv-sbm').textContent = all.length + ' installed \u00b7 ' + Object.keys(S.reg).length + ' loaded';
+    $('#rv-sbr').textContent = 'Rivet ' + VER + ' \u00b7 ' + keyName() + ' hides';
+  }
+  function paintDock() {
+    tk.classList.toggle('hide', !S.cfg.taskbar);
+    const regs = Object.values(S.reg);
+    tk.innerHTML = `<div class="rv-ti${isOpen() ? ' act' : ''}" data-d="__rivet" title="Rivet">${LOGO}</div><div class="rv-dv"></div>` +
+      regs.map((e) => `<div class="rv-ti run${S.act[e.id] ? ' act' : ''}" data-d="${esc(e.id)}" title="${esc(e.name)}${e.kind === 'app' ? ' (app)' : ''}">${logoOf(e)}</div>`).join('') +
+      (regs.length ? '<div class="rv-dv"></div>' : '') + '<div class="rv-clock" id="rv-clock"></div>';
+    tickClock();
+  }
+  function tickClock() {
+    const c = $('#rv-clock'); if (!c) return;
+    const d = new Date();
+    c.innerHTML = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '<span>' + d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + '</span>';
+  }
+  function refresh() {
+    paintDock();
+    if (!isOpen()) { paintNav(); return; }
+    if (S.page === 'apps' || S.page === 'ext' || S.page === 'about') render();
+    else if (S.page === 'add') { const m = $('#rv-man'); if (m) { m.innerHTML = manHtml(); paintIns(); } paintNav(); }
+    else paintNav();
+  }
+  function openWin(p) {
+    if (p) S.page = p;
+    win.classList.add('on');
+    render(); paintDock();
+  }
+  const closeWin = () => { win.classList.remove('on'); paintDock(); };
+  const goto = (p) => { S.page = p; render(); };
+
+  // ---------- install pipeline ----------
+  function install(code) {
+    const info = inspect(code);
+    if (!info.m) { notify({ title: 'Cannot install', text: info.issues[0] || 'Empty script', kind: 'er' }); return; }
+    if (info.missing.length) { notify({ title: 'Missing dependency', text: 'Install ' + info.missing.join(', ') + ' first.', kind: 'warn' }); return; }
+    if (S.jobs.some((j) => j.state === 'run' && j.mid === info.m.id)) { notify({ title: 'Already installing', text: info.m.name + ' is in progress.', kind: 'warn' }); return; }
+    const job = { id: ++JID, mid: info.m.id, name: info.m.name, ver: info.m.ver, size: info.size, got: 0, pct: 0, stage: 'Queued', state: 'run', lines: [], cancel: false };
+    S.jobs.unshift(job);
+    log('Install started: ' + job.name + ' v' + job.ver);
+    if (!isOpen() || S.page !== 'dl') openWin('dl'); else render();
+    runJob(job, code, info);
+  }
+  async function runJob(job, code, info) {
+    const mult = SPEEDS[S.cfg.speed] ? SPEEDS[S.cfg.speed][1] : 1, m = info.m;
+    const add = (l) => { job.lines.push(l); };
+    const stages = [
+      { l: 'Resolving package...', ms: 500, done: () => add('Package ' + m.id + ' found') },
+      { l: 'Reading manifest...', ms: 400, done: () => add('Manifest ok: ' + m.name + ' v' + m.ver + (m.kind === 'app' ? ' (app)' : '')) },
+      { l: 'Checking dependencies...', ms: 500, done: () => add(m.needs.length ? 'Dependencies ready: ' + m.needs.join(', ') : 'No dependencies') },
+      { l: 'Downloading...', ms: 2200, dl: true, done: () => add('Downloaded ' + fmtB(job.size)) },
+      { l: 'Verifying integrity...', ms: 700, done: () => add('Checksum ' + info.sum) },
+      { l: 'Scanning for conflicts...', ms: 600, done: () => add(S.reg[m.id] ? 'Existing ' + m.id + ' will be replaced' : 'No conflicts') },
+      { l: 'Installing...', ms: 600, done: () => {} },
+    ];
+    const total = stages.reduce((a, s) => a + s.ms, 0);
+    let acc = 0;
+    for (const st of stages) {
+      job.stage = st.l; paintJob(job);
+      const dur = Math.max(1, st.ms * mult * (0.85 + Math.random() * 0.3)), t0 = performance.now();
+      for (;;) {
+        if (job.cancel) { job.state = 'cancel'; job.stage = 'Cancelled'; add('Cancelled by user'); log('Install cancelled: ' + job.name, 'warn'); render(); return; }
+        const f = Math.min(1, (performance.now() - t0) / dur);
+        job.pct = ((acc + st.ms * f) / total) * 100;
+        if (st.dl) job.got = Math.round(job.size * f);
+        paintJob(job);
+        if (f >= 1) break;
+        await sleep(50);
+      }
+      acc += st.ms; st.done(); job.pct = (acc / total) * 100; paintJob(job);
+    }
+    // register + run
+    if (S.reg[m.id]) unloadExt(m.id);
+    const entry = { id: m.id, name: m.name, ver: m.ver, kind: m.kind, desc: m.desc, needs: m.needs, code, on: true, ts: Date.now(), size: info.size, sum: info.sum };
+    putStored(stored().filter((s) => s.id !== m.id).concat(entry));
+    const ok = loadExt(entry);
+    job.pct = 100; job.got = job.size;
+    job.state = ok ? 'done' : 'fail'; job.stage = ok ? 'Installed' : 'Installed, but it failed to load: ' + (S.err[m.id] || 'unknown error');
+    add(ok ? 'Registered with Rivet' : 'Load error: ' + (S.err[m.id] || '?'));
+    notify({ title: ok ? m.name + ' installed' : m.name + ' failed to load', text: ok ? (m.kind === 'app' ? 'Find it in Apps or the taskbar.' : 'Find it in Extensions or the taskbar.') : (S.err[m.id] || ''), kind: ok ? 'ok' : 'er', logo: LOGOS[m.id],
+      actions: ok ? [['Open', () => { const r = S.reg[m.id]; if (r && r.launch) r.launch(); else { S.sel[m.kind === 'app' ? 'apps' : 'ext'] = m.id; openWin(m.kind === 'app' ? 'apps' : 'ext'); } }]] : [] });
+    S.sel[m.kind === 'app' ? 'apps' : 'ext'] = m.id;
+    refresh(); if (S.page === 'dl') render();
+  }
+
+  // ---------- actions ----------
+  function readFile(f, cb) { const rd = new FileReader(); rd.onload = () => cb(String(rd.result)); rd.readAsText(f); }
+  function confirmDlg(title, html, label, fn) { dialog(title, html, [['Cancel'], [label, fn, 'dn']]); }
+  function act(a, el) {
+    const id = el.dataset.id;
+    switch (a) {
+      case 'sel': S.sel[S.page] = id; render(); break;
+      case 'goto': goto(el.dataset.p); break;
+      case 'launch': { const r = S.reg[id]; r && r.launch && r.launch(); setTimeout(refresh, 60); break; }
+      case 'toggle': {
+        const s = stored().find((x) => x.id === id); if (!s) break;
+        if (s.on !== false) {
+          const dep = dependents(id).map((d) => d.name);
+          const go = () => { putStored(stored().map((x) => (x.id === id ? Object.assign({}, x, { on: false }) : x))); unloadExt(id); log('Disabled ' + s.name); };
+          dep.length ? confirmDlg('Disable ' + s.name + '?', '<b>' + esc(dep.join(', ')) + '</b> needs it and may stop working.', 'Disable', go) : go();
+        } else {
+          const miss = (s.needs || []).filter((n) => depState(n) !== 'ok');
+          if (miss.length) { notify({ title: 'Missing dependency', text: 'Enable ' + miss.join(', ') + ' first.', kind: 'warn' }); break; }
+          putStored(stored().map((x) => (x.id === id ? Object.assign({}, x, { on: true }) : x)));
+          loadExt(Object.assign({}, s)); refresh(); render();
+        }
+        break;
+      }
+      case 'reload': { const s = stored().find((x) => x.id === id); if (!s) break; unloadExt(id); loadExt(s); refresh(); render(); break; }
+      case 'unload': unloadExt(id); log('Unloaded ' + id); render(); break;
+      case 'remove': {
+        const s = stored().find((x) => x.id === id), dep = dependents(id).map((d) => d.name);
+        confirmDlg('Uninstall ' + esc(s.name) + '?', 'This removes the saved script.' + (dep.length ? '<br><b>' + esc(dep.join(', ')) + '</b> needs it and may stop working.' : ''), 'Uninstall', () => {
+          unloadExt(id); putStored(stored().filter((x) => x.id !== id)); delete S.err[id]; log('Uninstalled ' + s.name, 'warn'); notify({ title: s.name + ' uninstalled', text: 'Removed from Rivet.' }); render();
+        });
+        break;
+      }
+      case 'pick': S.fileMode = 'draft'; fileIn.click(); break;
+      case 'cat': S.fileMode = 'cat:' + id; fileIn.click(); break;
+      case 'clear': S.draft = ''; render(); break;
+      case 'install': install(S.draft); break;
+      case 'cancel': { const j = S.jobs.find((x) => x.id === Number(id)); j && (j.cancel = true); break; }
+      case 'clrjobs': S.jobs = S.jobs.filter((j) => j.state === 'run'); render(); break;
+      case 'clrlog': S.logs.length = 0; paintLog(); paintNav(); break;
+      case 'accent': S.cfg.accent = el.dataset.c; saveCfg(); applyTheme(); render(); break;
+      case 'rebind': S.rebind = true; render(); break;
+      case 'revoke': { const g = grants(); delete g[id]; LS.set('rivet_grants', g); log('Revoked permission for ' + id); render(); break; }
+      case 'reset': confirmDlg('Reset Rivet?', 'Installed scripts, settings and permissions are deleted. Loaded extensions stay until you reload the page.', 'Reset', () => { ['rivet_ext', 'rivet_cfg', 'rivet_grants'].forEach(LS.del); S.cfg = Object.assign(S.cfg, { accent: '#4c9be8', key: 'ShiftRight', autoload: true, taskbar: true, speed: 'real' }); applyTheme(); log('Rivet reset', 'warn'); refresh(); render(); }); break;
+    }
+  }
+
+  // ---------- events ----------
+  root.addEventListener('click', (e) => {
+    const t = e.target;
+    const w = t.closest('[data-w]');
+    if (w) { w.dataset.w === 'max' ? win.classList.toggle('max') : closeWin(); return; }
+    const n = t.closest('.rv-ni');
+    if (n) { goto(n.dataset.p); return; }
+    const d = t.closest('[data-d]');
+    if (d) {
+      if (d.dataset.d === '__rivet') { isOpen() ? closeWin() : openWin(); return; }
+      const r = S.reg[d.dataset.d]; if (r && r.launch) { r.launch(); setTimeout(refresh, 60); } else { S.sel[r && r.kind === 'app' ? 'apps' : 'ext'] = d.dataset.d; openWin(r && r.kind === 'app' ? 'apps' : 'ext'); }
+      return;
+    }
+    const b = t.closest('[data-a]');
+    if (b && !b.disabled) act(b.dataset.a, b);
+  });
+  root.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.id === 'rv-sr') { S.q = t.value; if (S.page !== 'apps' && S.page !== 'ext') S.page = 'apps'; const v = t.selectionStart; render(); const s = $('#rv-sr'); s.focus(); s.setSelectionRange(v, v); }
+    else if (t.id === 'rv-draft') { S.draft = t.value; $('#rv-man').innerHTML = manHtml(); paintIns(); }
+  });
+  root.addEventListener('change', (e) => {
+    const t = e.target, k = t.dataset && t.dataset.s;
+    if (!k) return;
+    S.cfg[k] = t.type === 'checkbox' ? t.checked : t.value; saveCfg();
+    if (k === 'taskbar') paintDock();
+  });
+  fileIn.onchange = (e) => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    readFile(f, (txt) => {
+      if (S.fileMode.startsWith('cat:')) {
+        const c = CATALOG.find((x) => x.id === S.fileMode.slice(4)), i = inspect(txt);
+        if (!i.m || i.m.id !== c.id) { notify({ title: 'Wrong file', text: 'That file is not ' + c.name + '. Choose ' + c.file + '.', kind: 'warn' }); return; }
+        install(txt);
+      } else { S.draft = txt; goto('add'); log('Loaded file ' + f.name + ' (' + fmtB(f.size) + ')'); }
+    });
+  };
+  win.addEventListener('dragover', (e) => { e.preventDefault(); win.classList.add('drop'); });
+  win.addEventListener('dragleave', (e) => { if (e.target === win) win.classList.remove('drop'); });
+  win.addEventListener('drop', (e) => {
+    e.preventDefault(); win.classList.remove('drop');
+    const f = e.dataTransfer.files[0]; if (f) readFile(f, (txt) => { S.draft = txt; goto('add'); log('Dropped file ' + f.name); });
+  });
+  $('#rv-tb', root).addEventListener('mousedown', (ev) => {
+    if (ev.target.closest('button') || win.classList.contains('max')) return;
+    const r = win.getBoundingClientRect(), dx = ev.clientX - r.left, dy = ev.clientY - r.top;
+    win.style.transform = 'none'; win.style.left = r.left + 'px'; win.style.top = r.top + 'px';
+    const mv = (e) => { win.style.left = Math.max(-r.width + 120, Math.min(innerWidth - 60, e.clientX - dx)) + 'px'; win.style.top = Math.max(0, Math.min(innerHeight - 70, e.clientY - dy)) + 'px'; };
+    const up = () => { removeEventListener('mousemove', mv, true); removeEventListener('mouseup', up, true); };
+    addEventListener('mousemove', mv, true); addEventListener('mouseup', up, true);
+    ev.preventDefault();
+  });
+  function onKeyDown(e) {
+    if (S.rebind) {
+      e.preventDefault(); e.stopPropagation();
+      if (e.code !== 'Escape') { S.cfg.key = e.code; saveCfg(); log('Hide key set to ' + keyName(), 'ok'); }
+      S.rebind = false; if (isOpen()) render(); paintNav();
+      return;
+    }
+    if (e.code === S.cfg.key) { if (!e.repeat) alone = true; } else alone = false;
+  }
+  function onKeyUp(e) {
+    if (e.code === S.cfg.key && alone) { alone = false; R.toggle(); }
+  }
+  addEventListener('keydown', onKeyDown, true);
+  addEventListener('keyup', onKeyUp, true);
+  clockT = setInterval(tickClock, 20000);
+
+  // ---------- boot ----------
+  paintDock(); paintNav();
+  (async () => {
+    const list = order(stored().filter((s) => s.on !== false));
+    if (S.cfg.autoload && list.length) {
+      log('Loading ' + list.length + ' installed extension' + (list.length === 1 ? '' : 's') + '...');
+      let ok = 0;
+      for (const e of list) { if (loadExt(e)) ok++; await sleep(120); }
+      notify({ title: 'Rivet ' + VER, text: ok + ' of ' + list.length + ' installed extension' + (list.length === 1 ? '' : 's') + ' loaded.', kind: ok === list.length ? 'ok' : 'warn', ms: 3500 });
+    } else {
+      notify({ title: 'Rivet ' + VER + ' ready', text: 'Click the Rivet icon in the taskbar to install GearShift. ' + keyName() + ' hides everything.', ms: 5000, actions: [['Open Rivet', () => openWin('add')]] });
+      log('Rivet ' + VER + ' ready', 'ok');
+    }
+    booting = false;
+  })();
+})();
