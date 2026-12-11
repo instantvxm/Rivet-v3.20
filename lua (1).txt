@@ -1,0 +1,9 @@
+/* @rivet {"id": "lua", "name": "Lua", "ver": "1.0.0", "kind": "ext", "desc": "Run Lua in Xcode (Fengari). Needs internet.", "needs": ["xcode"]} */
+(() => {
+    const run = async (code, x) => {
+      if (!window.fengari) await x.load('https://cdn.jsdelivr.net/npm/fengari-web@0.1.4/dist/fengari-web.js');
+      return window.fengari.load(code)();
+    };
+    (window.__xcodeLangs = window.__xcodeLangs || {}).lua = { name: 'Lua', run };
+    Rivet.register({ id: 'lua', name: 'Lua', ver: '1.0.0', kind: 'ext', desc: 'Run Lua in Xcode (Fengari). Needs internet.', needs: ['xcode'], unload() { delete window.__xcodeLangs.lua; } });
+})();

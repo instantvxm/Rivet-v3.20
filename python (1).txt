@@ -1,0 +1,16 @@
+/* @rivet {"id": "python", "name": "Python", "ver": "1.0.0", "kind": "ext", "desc": "Run Python in Xcode (Pyodide). Needs internet.", "needs": ["xcode"]} */
+(() => {
+    let py;
+    const run = async (code, x) => {
+      if (!py) {
+        x.print('sys', 'Downloading Python, first run takes a moment...');
+        await x.load('https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js');
+        py = await window.loadPyodide();
+      }
+      py.setStdout({ batched: (s) => x.print('log', s) });
+      py.setStderr({ batched: (s) => x.print('err', s) });
+      return py.runPythonAsync(code);
+    };
+    (window.__xcodeLangs = window.__xcodeLangs || {}).python = { name: 'Python', run };
+    Rivet.register({ id: 'python', name: 'Python', ver: '1.0.0', kind: 'ext', desc: 'Run Python in Xcode (Pyodide). Needs internet.', needs: ['xcode'], unload() { delete window.__xcodeLangs.python; } });
+})();

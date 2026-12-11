@@ -1,0 +1,9 @@
+/* @rivet {"id": "typescript", "name": "TypeScript", "ver": "1.0.0", "kind": "ext", "desc": "Run TypeScript in Xcode. Needs internet.", "needs": ["xcode"]} */
+(() => {
+    const run = async (code, x) => {
+      if (!window.ts) await x.load('https://cdn.jsdelivr.net/npm/typescript@5.4.5/lib/typescript.js');
+      return x.evaluate(window.ts.transpile(code, { target: window.ts.ScriptTarget.ES2022 }));
+    };
+    (window.__xcodeLangs = window.__xcodeLangs || {}).typescript = { name: 'TypeScript', run };
+    Rivet.register({ id: 'typescript', name: 'TypeScript', ver: '1.0.0', kind: 'ext', desc: 'Run TypeScript in Xcode. Needs internet.', needs: ['xcode'], unload() { delete window.__xcodeLangs.typescript; } });
+})();
