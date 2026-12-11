@@ -1,0 +1,163 @@
+(() => {
+  document.getElementById('__eval')?.remove();
+
+  const FONT = "14px/22px Consolas,'Courier New',monospace";
+  const C = { comment:'#6a737d', string:'#0a6e2d', keyword:'#0000cc', control:'#9b00b8', number:'#0b7a4b', func:'#7a5500', cls:'#1a6f86', builtin:'#1a6f86', prop:'#001a80' };
+
+  const CONTROL='if|else|for|while|do|switch|case|default|break|continue|return|try|catch|finally|throw|await|yield|import|export|from';
+  const KEYWORD='const|let|var|function|class|extends|new|async|typeof|instanceof|in|of|void|delete|static|this|super|null|undefined|true|false|NaN|Infinity';
+  const BUILTIN='console|window|document|Math|JSON|Object|Array|String|Number|Boolean|Promise|Date|Map|Set|RegExp|Error|fetch|localStorage|navigator|location|setTimeout|setInterval';
+  const RX = new RegExp([
+    '(\\/\\/.*|\\/\\*[\\s\\S]*?(?:\\*\\/|$))',
+    '("(?:\\\\.|[^"\\\\\\n])*"?|\'(?:\\\\.|[^\'\\\\\\n])*\'?|`(?:\\\\[\\s\\S]|[^`\\\\])*`?)',
+    '\\b('+CONTROL+')\\b','\\b('+KEYWORD+')\\b','\\b('+BUILTIN+')\\b',
+    '\\b(0x[\\da-fA-F]+|\\d+\\.?\\d*)\\b','\\b([A-Z][\\w$]*)\\b',
+    '\\b([A-Za-z_$][\\w$]*)(?=\\s*\\()','(?<=\\.)([A-Za-z_$][\\w$]*)'
+  ].join('|'),'g');
+  const KINDS=['comment','string','control','keyword','builtin','number','cls','func','prop'];
+  const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const highlight=src=>{
+    let h='',last=0,m; RX.lastIndex=0;
+    while((m=RX.exec(src))){
+      h+=esc(src.slice(last,m.index));
+      h+=`<span style="color:${C[KINDS[m.slice(1).findIndex(x=>x!==undefined)]]}">${esc(m[0])}</span>`;
+      last=m.index+m[0].length;
+    }
+    return h+esc(src.slice(last))+'\n';
+  };
+
+  const W=Math.min(1200,innerWidth-40), H=Math.min(700,innerHeight-40);
+  const root=document.createElement('div');
+  root.id='__eval';
+  root.style.cssText=`position:fixed;left:${(innerWidth-W)/2}px;top:${(innerHeight-H)/2}px;width:${W}px;height:${H}px;
+    min-width:520px;min-height:320px;z-index:2147483647;display:flex;flex-direction:column;background:#fff;color:#111;
+    border:1px solid #bbb;box-shadow:0 12px 50px rgba(0,0,0,.35);overflow:hidden;resize:both;font:${FONT}`;
+  const btn='cursor:pointer;border:2px solid #333;background:#fff;color:#111;padding:3px 14px;font:inherit;font-size:14px;line-height:20px';
+  root.innerHTML=`
+    <div id="bar" style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #ddd;cursor:move;user-select:none">
+      <b style="flex:1;font-size:15px">Eval</b>
+      <span id="state" style="font-size:12px;color:#b00020">● Not attached</span>
+      <button id="attach" style="${btn}">⚡ Attach</button>
+      <button id="run" style="${btn}">▶ Run</button>
+      <button id="clear" style="${btn}">Clear</button>
+      <button id="close" style="${btn}">✕</button>
+    </div>
+    <div style="height:3px;background:#eee"><div id="pbar" style="height:100%;width:0;background:#0e639c"></div></div>
+    <div style="display:flex;flex:1;min-height:0">
+      <div id="gut" style="width:50px;box-sizing:border-box;padding:14px 10px 14px 0;text-align:right;color:#999;overflow:hidden;white-space:pre;font:${FONT};user-select:none"></div>
+      <div style="position:relative;flex:1;min-width:0">
+        <pre id="hl" style="position:absolute;inset:0;margin:0;padding:14px;overflow:hidden;white-space:pre;pointer-events:none;font:${FONT};tab-size:2"></pre>
+        <textarea id="ta" wrap="off" spellcheck="false" style="position:absolute;inset:0;width:100%;height:100%;box-sizing:border-box;margin:0;padding:14px;border:0;outline:0;resize:none;background:transparent;color:transparent;caret-color:#000;white-space:pre;overflow:auto;font:${FONT};tab-size:2"></textarea>
+      </div>
+    </div>
+    <div id="out" style="height:180px;overflow:auto;border-top:1px solid #ddd;font:13px/20px Consolas,'Courier New',monospace"></div>`;
+  document.body.appendChild(root);
+
+  const $=s=>root.querySelector(s);
+  const ta=$('#ta'),hl=$('#hl'),gut=$('#gut'),out=$('#out'),state=$('#state'),runBtn=$('#run'),attachBtn=$('#attach'),pbar=$('#pbar');
+  const KEY='__eval_code';
+
+  const sync=()=>{hl.scrollTop=gut.scrollTop=ta.scrollTop;hl.scrollLeft=ta.scrollLeft;};
+  const render=()=>{
+    hl.innerHTML=highlight(ta.value);
+    gut.textContent=Array.from({length:ta.value.split('\n').length},(_,i)=>i+1).join('\n');
+    sync(); try{localStorage.setItem(KEY,ta.value)}catch{}
+  };
+  const insert=(t,back=0)=>{ta.setRangeText(t,ta.selectionStart,ta.selectionEnd,'end');ta.selectionStart=ta.selectionEnd-=back;render();};
+  const PAIRS={'(':')','[':']','{':'}','"':'"',"'":"'",'`':'`'};
+  ta.addEventListener('input',render);
+  ta.addEventListener('scroll',sync);
+  ta.addEventListener('keydown',e=>{
+    const s=ta.selectionStart,v=ta.value;
+    if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();return run();}
+    if(e.key==='Tab'){e.preventDefault();return insert('  ');}
+    if(e.key==='Enter'){
+      e.preventDefault();
+      const line=v.slice(v.lastIndexOf('\n',s-1)+1,s),ind=line.match(/^\s*/)[0];
+      const open=/[{(\[]\s*$/.test(line),close=/^[})\]]/.test(v[s]||'');
+      return open&&close?insert('\n'+ind+'  \n'+ind,ind.length+1):insert('\n'+ind+(open?'  ':''));
+    }
+    if(e.key==='Backspace'&&s===ta.selectionEnd&&s>0&&PAIRS[v[s-1]]===v[s]){e.preventDefault();ta.setRangeText('',s-1,s+1,'end');return render();}
+    if(Object.values(PAIRS).includes(e.key)&&v[s]===e.key&&s===ta.selectionEnd){e.preventDefault();ta.selectionStart=ta.selectionEnd=s+1;return;}
+    if(PAIRS[e.key]){
+      e.preventDefault();
+      const sel=v.slice(s,ta.selectionEnd);
+      ta.setRangeText(e.key+sel+PAIRS[e.key],s,ta.selectionEnd,'end');
+      ta.selectionStart=ta.selectionEnd=s+1+sel.length; render();
+    }
+  });
+
+  const fmt=(v,d=0,seen=new WeakSet())=>{
+    if(typeof v==='string')return d?JSON.stringify(v):v;
+    if(typeof v==='function')return `ƒ ${v.name||'(anonymous)'}()`;
+    if(typeof v==='bigint')return v+'n';
+    if(typeof v==='symbol')return String(v);
+    if(v instanceof Error)return v.stack||String(v);
+    if(v instanceof Node)return `<${v.nodeName.toLowerCase()}${v.id?'#'+v.id:''}>`;
+    if(v&&typeof v==='object'){
+      if(seen.has(v))return '[Circular]'; seen.add(v);
+      if(d>3)return Array.isArray(v)?'[…]':'{…}';
+      if(Array.isArray(v))return '['+v.map(x=>fmt(x,d+1,seen)).join(', ')+']';
+      return '{'+Object.keys(v).map(k=>`${k}: ${fmt(v[k],d+1,seen)}`).join(', ')+'}';
+    }
+    return String(v);
+  };
+  const STY={log:['#222','#fff',''],info:['#1a4fa0','#fff','ℹ '],warn:['#8a6100','#fffbe5','⚠ '],error:['#c4001a','#fff','✕ '],result:['#0b7a4b','#fff','← ']};
+  const write=(t,text)=>{
+    const [fg,bg,ic]=STY[t],d=document.createElement('div');
+    d.style.cssText=`padding:2px 14px;white-space:pre-wrap;word-break:break-word;color:${fg};background:${bg}`;
+    d.textContent=ic+text; out.appendChild(d); out.scrollTop=out.scrollHeight;
+  };
+
+  let attached=false,attaching=false;
+  const setLocked=()=>{
+    runBtn.style.opacity=attached?'1':'.4';
+    runBtn.style.cursor=attached?'pointer':'not-allowed';
+  };
+  setLocked();
+  attachBtn.onclick=()=>{
+    if(attached||attaching)return;
+    attaching=true; attachBtn.textContent='Attaching…'; attachBtn.style.opacity='.6';
+    state.textContent='● Attaching…'; state.style.color='#8a6100';
+    const t0=performance.now();
+    const tick=()=>{
+      const p=Math.min(1,(performance.now()-t0)/3000);
+      pbar.style.width=p*100+'%';
+      if(p<1)return requestAnimationFrame(tick);
+      attached=true; attaching=false;
+      attachBtn.textContent='✓ Attached'; attachBtn.style.opacity='1'; attachBtn.style.cursor='default';
+      state.textContent='● Attached'; state.style.color='#0b7a4b';
+      setLocked(); write('info','Attached to '+location.hostname);
+      setTimeout(()=>{pbar.style.width='0'},400);
+    };
+    requestAnimationFrame(tick);
+  };
+
+  const run=async()=>{
+    if(!attached){write('warn','Not attached. Press Attach first.');return;}
+    const orig={};
+    ['log','info','warn','error'].forEach(k=>{orig[k]=console[k];console[k]=(...a)=>{write(k,a.map(x=>fmt(x)).join(' '));orig[k].apply(console,a);};});
+    try{
+      const r=await (0,eval)(`(async()=>{\n${ta.value}\n})()`);
+      if(r!==undefined)write('result',fmt(r));
+    }catch(err){
+      const msg=String(err&&err.message||err);
+      write('error',/unsafe-eval|Content Security Policy/i.test(msg)
+        ?'This page blocks eval (Content Security Policy). Try Eval on a different site.'
+        :`${err.name||'Error'}: ${msg}`);
+    }finally{Object.assign(console,orig);}
+  };
+
+  runBtn.onclick=run;
+  $('#clear').onclick=()=>out.innerHTML='';
+  $('#close').onclick=()=>root.remove();
+
+  let ox=0,oy=0,drag=false;
+  $('#bar').addEventListener('mousedown',e=>{if(e.target.tagName==='BUTTON')return;drag=true;const r=root.getBoundingClientRect();ox=e.clientX-r.left;oy=e.clientY-r.top;});
+  addEventListener('mousemove',e=>{if(drag){root.style.left=e.clientX-ox+'px';root.style.top=e.clientY-oy+'px';}});
+  addEventListener('mouseup',()=>drag=false);
+
+  let saved='';try{saved=localStorage.getItem(KEY)||''}catch{}
+  ta.value=saved||`// Press Attach, then Ctrl+Enter to run\nconst name = "world";\nconsole.log("Hello, " + name);\nreturn document.title;`;
+  render(); ta.focus();
+})();
